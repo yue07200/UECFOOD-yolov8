@@ -7,11 +7,16 @@
 </head>
 <body>
     <h1>Upload an image for detection</h1>
+    
+    <!-- 顯示選擇的圖片 -->
     <form id="uploadForm" enctype="multipart/form-data">
         <input type="file" id="image" name="image" accept="image/*" required>
         <button type="submit">Upload Image</button>
     </form>
 
+    <h2>Uploaded Image:</h2>
+    <img id="uploadedImage" style="max-width: 500px; display: none;" alt="Uploaded Image">
+    
     <h2>Prediction Results:</h2>
     <ul id="output"></ul> <!-- 使用 <ul> 顯示每個物品 -->
 
@@ -19,25 +24,45 @@
         document.getElementById('uploadForm').onsubmit = async function(event) {
             event.preventDefault();
 
+            // 顯示選擇的圖片
+            const fileInput = document.getElementById('image');
+            const file = fileInput.files[0];
+
+            if (file) {
+                const reader = new FileReader();
+
+                // 當圖片加載完成時，將其顯示在網頁上
+                reader.onload = function(e) {
+                    document.getElementById('uploadedImage').src = e.target.result;
+                    document.getElementById('uploadedImage').style.display = 'block'; // 顯示圖片
+                };
+
+                reader.readAsDataURL(file);
+            }
+
             let formData = new FormData();
-            formData.append('image', document.getElementById('image').files[0]);
+            formData.append('image', file);
 
             let response = await fetch('/predict', {
                 method: 'POST',
                 body: formData
             });
 
-            let result = await response.json();
+            if (response.ok) {
+                let result = await response.json();
 
-            // 清空舊的結果
-            document.getElementById('output').innerHTML = '';
+                // 清空舊的結果
+                document.getElementById('output').innerHTML = '';
 
-            // 顯示每個物品的中文名稱
-            result.forEach(item => {
-                let listItem = document.createElement('li');
-                listItem.textContent = `Detected: ${item}`; 
-                document.getElementById('output').appendChild(listItem);
-            });
+                // 顯示每個物品的中文名稱
+                result.forEach(item => {
+                    let listItem = document.createElement('li');
+                    listItem.textContent = `Detected: ${item}`;
+                    document.getElementById('output').appendChild(listItem);
+                });
+            } else {
+                console.error("Error with the prediction request.");
+            }
         };
     </script>
 </body>
