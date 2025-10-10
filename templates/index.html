@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>YOLOv8 Object Detection</title>
+</head>
+<body>
+    <h1>Upload an image for detection</h1>
+    <form id="uploadForm" enctype="multipart/form-data">
+        <input type="file" id="image" name="image" accept="image/*" required>
+        <button type="submit">Upload Image</button>
+    </form>
+
+    <h2>Prediction Results:</h2>
+    <ul id="output"></ul> <!-- 使用 <ul> 顯示每個物品 -->
+
+    <script>
+        document.getElementById('uploadForm').onsubmit = async function(event) {
+            event.preventDefault();
+
+            let formData = new FormData();
+            formData.append('image', document.getElementById('image').files[0]);
+
+            let response = await fetch('/predict', {
+                method: 'POST',
+                body: formData
+            });
+
+            let result = await response.json();
+
+            // 清空舊的結果
+            document.getElementById('output').innerHTML = '';
+
+            // 顯示每個物品的中文名稱
+            result.forEach(item => {
+                let listItem = document.createElement('li');
+                listItem.textContent = `Detected: ${item}`; 
+                document.getElementById('output').appendChild(listItem);
+            });
+        };
+    </script>
+</body>
+</html>
