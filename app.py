@@ -1,302 +1,126 @@
-from flask import Flask, request, jsonify, render_template
-from ultralytics import YOLO
+from flask import Flask, request, render_template
+import torch, cv2, numpy as np, base64, re, requests
 from PIL import Image
-import io
+from requests_oauthlib import OAuth1
+from deep_translator import GoogleTranslator
+from ultralytics import YOLO
 
 app = Flask(__name__)
 
-# 載入訓練好的 YOLO 模型
-model = YOLO('best.pt')  # 載入訓練過的最佳模型
+# ---------------- YOLOv8（改為自訓練模型） ----------------
+# 請修改這裡為你的 best.pt 路徑
+model = YOLO(r"runs/detect/train/weights/best.pt")  # ✅ 你訓練的模型路徑
+CONF_THRESHOLD = 0.5  # 信心閾值
 
-# 定義物品名稱的英文對應中文字典
-item_translation = {
-    'rice': '米飯',
-    'eels on rice': '鰻魚飯',
-    'pilaf': '炒飯',
-    'chicken-\'n\'-egg on rice': '雞蛋飯',
-    'pork cutlet on rice': '豬排飯',
-    'beef curry': '牛肉咖哩',
-    'sushi': '壽司',
-    'chicken rice': '雞肉飯',
-    'fried rice': '炒飯',
-    'tempura bowl': '天婦羅飯',
-    'bibimbap': '拌飯',
-    'toast': '吐司',
-    'croissant': '羊角包',
-    'roll bread': '圓形麵包',
-    'raisin bread': '葡萄乾麵包',
-    'chip butty': '薯條三明治',
-    'hamburger': '漢堡',
-    'pizza': '披薩',
-    'sandwiches': '三明治',
-    'udon noodle': '烏龍麵',
-    'tempura udon': '天婦羅烏龍麵',
-    'soba noodle': '蕎麥麵',
-    'ramen noodle': '拉麵',
-    'beef noodle': '牛肉麵',
-    'tensin noodle': '天神麵',
-    'fried noodle': '炒麵',
-    'spaghetti': '義大利麵',
-    'Japanese-style pancake': '日式煎餅',
-    'takoyaki': '章魚燒',
-    'gratin': '焗烤',
-    'sauteed vegetables': '炒蔬菜',
-    'croquette': '可樂餅',
-    'grilled eggplant': '烤茄子',
-    'sauteed spinach': '炒菠菜',
-    'vegetable tempura': '蔬菜天婦羅',
-    'miso soup': '味噌湯',
-    'potage': '濃湯',
-    'sausage': '香腸',
-    'oden': 'おでん',
-    'omelet': '煎蛋',
-    'ganmodoki': '雁餅',
-    'jiaozi': '餃子',
-    'stew': '燉湯',
-    'teriyaki grilled fish': '照燒烤魚',
-    'fried fish': '炸魚',
-    'grilled salmon': '烤鮭魚',
-    'salmon meuniere': '法式煎鮭魚',
-    'sashimi': '生魚片',
-    'grilled pacific saury': '烤秋刀魚',
-    'sukiyaki': '壽喜燒',
-    'sweet and sour pork': '糖醋豬肉',
-    'lightly roasted fish': '輕烤魚',
-    'steamed egg hotchpotch': '蒸蛋',
-    'tempura': '天婦羅',
-    'fried chicken': '炸雞',
-    'sirloin cutlet': '牛肉排',
-    'nanbanzuke': '南蛮漬け',
-    'boiled fish': '煮魚',
-    'seasoned beef with potatoes': '炖牛肉土豆',
-    'hambarg steak': '漢堡排',
-    'steak': '牛排',
-    'dried fish': '乾魚',
-    'ginger pork saute': '姜味豬肉炒',
-    'spicy chili-flavored tofu': '辣椒豆腐',
-    'yakitori': '烤雞串',
-    'cabbage roll': '捲心菜卷',
-    'omelet': '煎蛋',
-    'egg sunny-side up': '太陽蛋',
-    'natto': '納豆',
-    'cold tofu': '冷豆腐',
-    'egg roll': '蛋卷',
-    'chilled noodle': '冷麵',
-    'stir-fried beef and peppers': '青椒牛肉炒',
-    'simmered pork': '燉豬肉',
-    'boiled chicken and vegetables': '燙雞和蔬菜',
-    'sashimi bowl': '生魚片碗',
-    'sushi bowl': '壽司碗',
-    'fish-shaped pancake with bean jam': '紅豆餡魚形煎餅',
-    'shrimp with chili sauce': '辣椒蝦',
-    'roast chicken': '烤雞',
-    'steamed meat dumpling': '蒸肉餃',
-    'omelet with fried rice': '炒飯煎蛋',
-    'cutlet curry': '炸肉排咖哩',
-    'spaghetti meat sauce': '肉醬義大利麵',
-    'fried shrimp': '炸蝦',
-    'potato salad': '馬鈴薯沙拉',
-    'green salad': '青菜沙拉',
-    'macaroni salad': '通心粉沙拉',
-    'Japanese tofu and vegetable chowder': '日式豆腐蔬菜濃湯',
-    'pork miso soup': '豬肉味噌湯',
-    'chinese soup': '中式湯',
-    'beef bowl': '牛肉丼',
-    'kinpira-style sauteed burdock': '金平炒牛蒡',
-    'rice ball': '飯團',
-    'pizza toast': '披薩吐司',
-    'dipping noodles': '沾麵',
-    'hot dog': '熱狗',
-    'french fries': '薯條',
-    'mixed rice': '拌飯',
-    'goya chanpuru': '苦瓜炒菜',
-    'green curry': '綠咖哩',
-    'okinawa soba': '沖繩蕎麥麵',
-    'mango pudding': '芒果布丁',
-    'almond jelly': '杏仁凍',
-    'jjigae': '韓式燉湯',
-    'dak galbi': '辣炒雞',
-    'dry curry': '乾咖哩',
-    'kamameshi': '釜飯',
-    'rice vermicelli': '米線',
-    'paella': '西班牙海鮮飯',
-    'tanmen': '湯麵',
-    'kushikatu': '串炸',
-    'yellow curry': '黃咖哩',
-    'pancake': '煎餅',
-    'champon': '長崎湯麵',
-    'crepe': '可麗餅',
-    'tiramisu': '提拉米蘇',
-    'waffle': '華夫餅',
-    'rare cheese cake': '生乳酪蛋糕',
-    'shortcake': '草莓蛋糕',
-    'chop suey': '雜燴',
-    'twice cooked pork': '回鍋肉',
-    'mushroom risotto': '蘑菇燴飯',
-    'samul': '四物湯',
-    'zoni': '年糕湯',
-    'french toast': '法式吐司',
-    'fine white noodles': '細白麵條',
-    'minestrone': '意大利雜燴湯',
-    'pot au feu': '法式燉菜',
-    'chicken nugget': '雞塊',
-    'namero': '生魚片醬',
-    'french bread': '法國麵包',
-    'rice gruel': '粥',
-    'broiled eel bowl': '烤鰻魚碗',
-    'clear soup': '清湯',
-    'yudofu': '湯豆腐',
-    'mozuku': '藻類',
-    'inarizushi': '稻荷壽司',
-    'pork loin cutlet': '豬里脊炸排',
-    'pork fillet cutlet': '豬肉炸排',
-    'chicken cutlet': '雞肉炸排',
-    'ham cutlet': '火腿炸排',
-    'minced meat cutlet': '絞肉炸排',
-    'thinly sliced raw horsemeat': '薄切生馬肉',
-    'bagel': '貝果',
-    'scone': '司康',
-    'tortilla': '墨西哥餅',
-    'tacos': '塔可餅',
-    'nachos': '玉米片',
-    'meat loaf': '肉餅',
-    'scrambled egg': '炒蛋',
-    'rice gratin': '米飯焗烤',
-    'lasagna': '千層麵',
-    'Caesar salad': '凱薩沙拉',
-    'oatmeal': '燕麥粥',
-    'fried pork dumplings served in soup': '湯煎餃',
-    'oshiruko': '紅豆湯',
-    'muffin': '瑪芬',
-    'popcorn': '爆米花',
-    'cream puff': '泡芙',
-    'doughnut': '甜甜圈',
-    'apple pie': '蘋果派',
-    'parfait': '百匯',
-    'fried pork in scoop': '炸豬肉',
-    'lamb kebabs': '羊肉串',
-    'dish consisting of stir-fried potato, eggplant and green pepper': '炒馬鈴薯茄子青椒',
-    'roast duck': '烤鴨',
-    'hot pot': '火鍋',
-    'pork belly': '豬肚肉',
-    'xiao long bao': '小籠包',
-    'moon cake': '月餅',
-    'custard tart': '蛋撻',
-    'beef noodle soup': '牛肉麵',
-    'pork cutlet': '豬排',
-    'minced pork rice': '絞肉飯',
-    'fish ball soup': '魚丸湯',
-    'oyster omelette': '蚵仔煎',
-    'glutinous oil rice': '油飯',
-    'turnip pudding': '蘿蔔糕',
-    'stinky tofu': '臭豆腐',
-    'lemon fig jelly': '檸檬無花果果凍',
-    'khao soi': '卡索伊',
-    'Sour prawn soup': '酸蝦湯',
-    'Thai papaya salad': '泰式木瓜沙拉',
-    'boned, sliced Hainan-style chicken with marinated rice': '海南雞飯',
-    'hot and sour, fish and vegetable ragout': '酸辣魚菜湯',
-    'stir-fried mixed vegetables': '炒雜菜',
-    'beef in oyster sauce': '蠔油牛肉',
-    'pork satay': '豬肉沙嗲',
-    'spicy chicken salad': '辣味雞肉沙拉',
-    'noodles with fish curry': '魚咖哩麵',
-    'Pork Sticky Noodles': '豬肉粘麵',
-    'Pork with lemon': '檸檬豬肉',
-    'stewed pork leg': '燉豬腳',
-    'charcoal-boiled pork neck': '炭烤豬頸肉',
-    'fried mussel pancakes': '炸青口煎餅',
-    'Deep Fried Chicken Wing': '炸雞翅',
-    'Barbecued red pork in sauce with rice': '叉燒飯',
-    'Rice with roast duck': '燒鴨飯',
-    'Rice crispy pork': '脆皮豬肉飯',
-    'Wonton soup': '餛飩湯',
-    'Chicken Rice Curry With Coconut': '椰汁雞肉咖哩飯',
-    'Crispy Noodles': '脆麵',
-    'Egg Noodle In Chicken Yellow Curry': '雞肉黃咖哩麵',
-    'coconut milk soup': '椰奶湯',
-    'pho': '越南河粉',
-    'Hue beef rice vermicelli soup': '順化牛肉米粉湯',
-    'Vermicelli noodles with snails': '米粉螺湯',
-    'Fried spring rolls': '炸春捲',
-    'Steamed rice roll': '蒸米捲',
-    'Shrimp patties': '蝦餅',
-    'ball shaped bun with pork': '豬肉丸子包',
-    'Coconut milk-flavored crepes with shrimp and beef': '椰奶煎餅',
-    'Small steamed savory rice pancake': '小蒸米煎餅',
-    'Glutinous Rice Balls': '湯圓',
-    'loco moco': '洛可莫可',
-    'haupia': '椰子布丁',
-    'malasada': '瑪拉薩達',
-    'laulau': '洛洛飯',
-    'spam musubi': '午餐肉壽司',
-    'oxtail soup': '牛尾湯',
-    'adobo': '阿多波',
-    'lumpia': '春捲',
-    'brownie': '布朗尼',
-    'churro': '西班牙甜條',
-    'jambalaya': '海鮮燉飯',
-    'nasi goreng': '印尼炒飯',
-    'ayam goreng': '印尼炸雞',
-    'ayam bakar': '印尼烤雞',
-    'bubur ayam': '印尼雞粥',
-    'gulai': '印度咖哩',
-    'laksa': '叻沙',
-    'mie ayam': '雞肉麵',
-    'mie goreng': '印尼炒麵',
-    'nasi campur': '印尼混合飯',
-    'nasi padang': '巴東飯',
-    'nasi uduk': '椰汁飯',
-    'babi guling': '巴比牛肉',
-    'kaya toast': '卡亞多士',
-    'bak kut teh': '肉骨茶',
-    'curry puff': '咖哩角',
-    'chow mein': '炒麵',
-    'zha jiang mian': '炸醬麵',
-    'kung pao chicken': '宮保雞丁',
-    'crullers': '炸麵條',
-    'eggplant with garlic sauce': '蒜蓉茄子',
-    'three cup chicken': '三杯雞',
-    'bean curd family style': '家庭式豆腐',
-    'salt & pepper fried shrimp with shell': '椒鹽炸蝦',
-    'baked salmon': '焗鮭魚',
-    'braised pork meat ball with napa cabbage': '燉豬肉丸子',
-    'winter melon soup': '冬瓜湯',
-    'steamed spareribs': '蒸排骨',
-    'chinese pumpkin pie': '中式南瓜餅',
-    'eight treasure rice': '八寶飯',
-    'hot & sour soup': '酸辣湯'
-}
+# ---------------- FatSecret API ----------------
+API_BASE = "https://platform.fatsecret.com/rest/server.api"
+CONSUMER_KEY = "ba46d91448844c4ba3aa81ff09e605df"
+CONSUMER_SECRET = "60302dd6c9c240d1a1118a75677e3967"
 
+def translate_text(text, target='zh-TW'):
+    try:
+        return GoogleTranslator(source='auto', target=target).translate(text)
+    except:
+        return text
 
-# 根路徑處理，顯示 index.html 頁面
-@app.route("/")
+def parse_nutrition(description):
+    nutrition = {}
+    cal_match = re.search(r"Calories:\s*([\d.]+)kcal", description)
+    fat_match = re.search(r"Fat:\s*([\d.]+)g", description)
+    carb_match = re.search(r"Carbs:\s*([\d.]+)g", description)
+    protein_match = re.search(r"Protein:\s*([\d.]+)g", description)
+
+    if cal_match: nutrition["熱量 (kcal)"] = cal_match.group(1)
+    if fat_match: nutrition["脂肪 (g)"] = fat_match.group(1)
+    if carb_match: nutrition["碳水化合物 (g)"] = carb_match.group(1)
+    if protein_match: nutrition["蛋白質 (g)"] = protein_match.group(1)
+
+    return nutrition
+
+def search_food(food_name):
+    """查詢 FatSecret 並翻譯結果"""
+    auth = OAuth1(CONSUMER_KEY, CONSUMER_SECRET)
+    params = {
+        "method": "foods.search",
+        "search_expression": food_name,
+        "format": "json"
+    }
+    res = requests.get(API_BASE, params=params, auth=auth)
+    food_list = []
+    if res.status_code == 200:
+        data = res.json()
+        if "foods" in data and "food" in data["foods"]:
+            for food_item in data["foods"]["food"]:
+                food_name_cn = translate_text(food_item["food_name"])
+                desc_cn = translate_text(food_item["food_description"])
+                nutrition = parse_nutrition(food_item["food_description"])
+                food_list.append({
+                    "food_name": food_name_cn,
+                    "food_description": desc_cn,
+                    "nutrition": nutrition
+                })
+    return food_list
+
+# ---------------- Flask Routes ----------------
+@app.route('/', methods=['GET', 'POST'])
 def index():
-    return render_template("index.html")
+    detected_foods, food_infos, img_base64 = [], [], None
 
-@app.route("/predict", methods=["POST"])
-def predict():
-    # 檢查是否有上傳圖片
-    if 'image' not in request.files:
-        return jsonify({"error": "No file part"}), 400
-    
-    file = request.files['image']
-    image = Image.open(io.BytesIO(file.read()))
-    
-    # 進行推論
-    results = model(image)
-    
-    # 提取每個檢測物體的類別名稱（'names' 包含檢測到的類別）
-    class_names = results[0].names  # 獲取類別名稱字典
-    
-    # 從檢測結果中提取每個物體的名稱
-    detected_names = [class_names[int(cls)] for cls in results[0].boxes.cls]  # 提取名稱
-    
-    # 將檢測到的英文名稱轉換為中文名稱
-    detected_chinese_names = [item_translation.get(name, name) for name in detected_names]
+    if request.method == 'POST':
+        if 'file' not in request.files:
+            return render_template("index.html", error="請上傳圖片")
 
-    # 返回檢測到的中文名稱列表
-    return jsonify(detected_chinese_names)
+        file = request.files['file']
+        img = Image.open(file.stream).convert('RGB')
+        img_array = np.array(img)
 
-if __name__ == "__main__":
-    app.run(debug=True, host="0.0.0.0", port=5000)
+        # ---------------- YOLOv8 偵測 ----------------
+        results = model.predict(img_array, imgsz=640, conf=CONF_THRESHOLD)[0]
+        labels = results.names
+
+        detected_foods_conf = []
+        for box in results.boxes:
+            cls_id = int(box.cls[0])
+            conf_score = float(box.conf[0])
+            if conf_score >= CONF_THRESHOLD:
+                detected_foods_conf.append({
+                    "name": labels[cls_id],
+                    "confidence": round(conf_score, 2)
+                })
+
+        detected_foods = detected_foods_conf
+
+        # ---------------- 查詢 FatSecret ----------------
+        seen = set()
+        for f in detected_foods:
+            food_name = f["name"]
+            if food_name in seen:
+                continue
+            seen.add(food_name)
+
+            infos = search_food(food_name)
+            if infos:
+                info = infos[0]
+                info["confidence"] = f["confidence"]
+                food_infos.append(info)
+            else:
+                food_infos.append({
+                    "food_name": food_name,
+                    "food_description": "查無資料",
+                    "confidence": f["confidence"],
+                    "nutrition": {}
+                })
+
+        # ---------------- 繪製結果圖片 ----------------
+        result_img = results.plot()
+        result_img = cv2.cvtColor(result_img, cv2.COLOR_RGB2BGR)
+        _, buffer = cv2.imencode(".jpg", result_img)
+        img_base64 = base64.b64encode(buffer).decode("utf-8")
+
+    return render_template("index.html",
+                           detected_foods=detected_foods,
+                           food_infos=food_infos,
+                           result_img=img_base64)
+
+if __name__ == '__main__':
+    app.run(debug=True)

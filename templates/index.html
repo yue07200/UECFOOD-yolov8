@@ -1,69 +1,60 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-Hant">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>YOLOv8 Object Detection</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YOLOv8 食物辨識與營養資訊</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
 </head>
-<body>
-    <h1>Upload an image for detection</h1>
-    
-    <!-- 顯示選擇的圖片 -->
-    <form id="uploadForm" enctype="multipart/form-data">
-        <input type="file" id="image" name="image" accept="image/*" required>
-        <button type="submit">Upload Image</button>
-    </form>
+<body class="bg-light">
 
-    <h2>Uploaded Image:</h2>
-    <img id="uploadedImage" style="max-width: 500px; display: none;" alt="Uploaded Image">
-    
-    <h2>Prediction Results:</h2>
-    <ul id="output"></ul> <!-- 使用 <ul> 顯示每個物品 -->
+<div class="container py-5">
+  <h1 class="text-center mb-4">🍱 YOLOv8 食物辨識與營養資訊</h1>
 
-    <script>
-        document.getElementById('uploadForm').onsubmit = async function(event) {
-            event.preventDefault();
+  <!-- 上傳表單 -->
+  <form method="POST" enctype="multipart/form-data" class="d-flex gap-3 justify-content-center mb-4">
+    <input type="file" name="file" accept="image/*" required class="form-control w-50">
+    <button type="submit" class="btn btn-primary">上傳並辨識</button>
+  </form>
 
-            // 顯示選擇的圖片
-            const fileInput = document.getElementById('image');
-            const file = fileInput.files[0];
+  <!-- 顯示結果圖像 -->
+  {% if result_img %}
+  <div class="text-center mb-5">
+    <img src="data:image/jpeg;base64,{{ result_img }}" alt="辨識結果" class="img-fluid rounded shadow">
+  </div>
+  {% endif %}
 
-            if (file) {
-                const reader = new FileReader();
+  <!-- 辨識結果 -->
+  {% if detected_foods %}
+  <h3 class="mb-3 text-center">辨識到的食物項目</h3>
+  <div class="row gy-4">
+    {% for food in food_infos %}
+      <div class="col-md-6 col-lg-4">
+        <div class="card shadow-sm h-100">
+          <div class="card-body">
+            <h5 class="card-title text-primary">{{ food.food_name }}</h5>
+            <h6 class="card-subtitle mb-2 text-muted">信心度：{{ food.confidence }}</h6>
+            <p class="card-text small text-secondary">{{ food.food_description }}</p>
+          </div>
 
-                // 當圖片加載完成時，將其顯示在網頁上
-                reader.onload = function(e) {
-                    document.getElementById('uploadedImage').src = e.target.result;
-                    document.getElementById('uploadedImage').style.display = 'block'; // 顯示圖片
-                };
+          {% if food.nutrition %}
+          <ul class="list-group list-group-flush">
+            {% for key, value in food.nutrition.items() %}
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+              {{ key }}
+              <span class="badge bg-success rounded-pill">{{ value }}</span>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <div class="card-footer text-muted text-center">尚無營養資料</div>
+          {% endif %}
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
 
-                reader.readAsDataURL(file);
-            }
-
-            let formData = new FormData();
-            formData.append('image', file);
-
-            let response = await fetch('/predict', {
-                method: 'POST',
-                body: formData
-            });
-
-            if (response.ok) {
-                let result = await response.json();
-
-                // 清空舊的結果
-                document.getElementById('output').innerHTML = '';
-
-                // 顯示每個物品的中文名稱
-                result.forEach(item => {
-                    let listItem = document.createElement('li');
-                    listItem.textContent = `Detected: ${item}`;
-                    document.getElementById('output').appendChild(listItem);
-                });
-            } else {
-                console.error("Error with the prediction request.");
-            }
-        };
-    </script>
 </body>
 </html>
